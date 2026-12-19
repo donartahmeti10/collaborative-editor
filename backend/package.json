@@ -1,0 +1,20 @@
+{
+  "name": "collaborative_editor_backend",
+  "version": "1.0.0",
+  "description": "Loopback-only WebSocket relay for the collaborative editor demo.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "nodemon server.js"
+  },
+  "keywords": [
+    "backend"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "ws": "^8.0.0"
+  },
+  "devDependencies": {
+    "nodemon": "^2.0.7"
+  }
+}
