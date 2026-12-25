@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
+import type { FormEvent } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -7,23 +8,15 @@ import Highlight from '@tiptap/extension-highlight';
 import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
+import DocumentForm from './DocumentForm';
+import { documentFromUrl, getUser, normalizeDocumentName } from './utils';
+import type { User, Author, Connection, RoomProps, EditorProps, ToolbarAction } from './types';
 import './App.css';
-
-const colors = ['#3366CC', '#BD3464', '#15805A', '#B66A16', '#7447B8', '#1691A6'];
-const documentPattern = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const documentFromUrl = () => {
-  const name = new URLSearchParams(window.location.search).get('doc') || 'team-notes';
-  return documentPattern.test(name) ? name : 'team-notes';
-};
-const getUser = () => {
-  const guest = Math.floor(1000 + Math.random() * 9000);
-  return { name: 'Guest ' + guest, color: colors[guest % colors.length] };
-};
 
 const App = () => {
   const [documentName, setDocumentName] = useState(documentFromUrl);
   const [roomInput, setRoomInput] = useState(documentName);
-  const [user, setUser] = useState(getUser);
+  const [user, setUser] = useState<User>(getUser);
   const [notice, setNotice] = useState('');
   const [pendingChanges, setPendingChanges] = useState(false);
 
@@ -46,19 +39,19 @@ const App = () => {
 
   useEffect(() => {
     if (!pendingChanges) return;
-    const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [pendingChanges]);
 
-  const openDocument = (e) => {
+  const openDocument = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (pendingChanges) {
       setNotice('Wait for changes to sync before opening another document.');
       return;
     }
-    const name = roomInput.trim().toLowerCase().replace(/\s+/g, '-');
-    if (!documentPattern.test(name)) {
+    const name = normalizeDocumentName(roomInput);
+    if (!name) {
       setNotice('Use 1–64 letters, numbers or hyphens for the document name.');
       return;
     }
@@ -82,51 +75,46 @@ const App = () => {
   };
 
   return (
-    <div className="App">
-      <header className="header">
-        <div className="brand">
-          <span className="brand-icon" aria-hidden="true">C</span>
+    <div className="min-h-screen bg-[#f2f4f7] text-[#202b3b]">
+      <header className="min-h-[76px] px-[max(4vw,20px)] py-[15px] bg-white border-b border-[#dce1e8] flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between md:gap-6">
+        <div className="flex items-center gap-3">
+          <span className="grid h-10 w-10 place-items-center rounded-[9px] bg-[#315bbb] text-2xl font-bold text-white" aria-hidden="true">C</span>
           <div>
-            <h1>Collaborative Editor</h1>
-            <p>Real-time document workspace</p>
+            <h1 className="mb-1 text-xl font-bold">Collaborative Editor</h1>
+            <p className="text-[13px] text-[#687487]">Real-time document workspace</p>
           </div>
         </div>
-        <div className="profile">
+        <div className="flex items-center gap-2 text-[13px] text-[#687487]">
           <label htmlFor="display-name">Your name</label>
-          <input id="display-name" maxLength={32} value={user.name}
+          <input className="max-w-[150px]" id="display-name" maxLength={32} value={user.name}
             onChange={(e) => setUser({ ...user, name: e.target.value })} />
         </div>
       </header>
-      <main className="workspace">
-        <div className="document-bar">
+      <main className="mx-auto mt-6 w-[96%] max-w-[1250px] md:mt-[34px]">
+        <div className="mb-[18px] flex flex-col items-start gap-5 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="eyebrow">DOCUMENT</p>
-            <h2>{documentName}</h2>
+            <p className="mb-2 text-[11px] font-bold tracking-[1px] text-[#6b788b]">DOCUMENT</p>
+            <h2 className="break-words text-[26px] font-bold">{documentName}</h2>
           </div>
-          <form className="document-form" onSubmit={openDocument}>
-            <label className="sr-only" htmlFor="document-name">Document name</label>
-            <input id="document-name" value={roomInput} maxLength={64}
-              onChange={(e) => setRoomInput(e.target.value)} placeholder="Document name" />
-            <button className="secondary-button" type="submit">Open / Create</button>
-            <button className="primary-button" type="button" onClick={copyLink}>Copy link</button>
-          </form>
+          <DocumentForm value={roomInput} onChange={setRoomInput}
+            onSubmit={openDocument} onCopy={copyLink} />
         </div>
-        {notice && <p className="notice" role="status">{notice}</p>}
+        {notice && <p className="mb-3 rounded-md bg-[#eaf0fd] p-3 text-[#2b4f94] break-words" role="status">{notice}</p>}
         <DocumentRoom key={documentName} documentName={documentName} user={user}
           onPendingChange={setPendingChanges} />
-        <p className="workspace-note">Enter a name to open or create another document.</p>
+        <p className="my-4 mb-[25px] text-center text-xs text-[#6d7889]">Enter a name to open or create another document.</p>
       </main>
     </div>
   );
 };
 
-const DocumentRoom = ({ documentName, user, onPendingChange }) => {
-  const [connection, setConnection] = useState(null);
-  const [status, setStatus] = useState('connecting');
+const DocumentRoom = ({ documentName, user, onPendingChange }: RoomProps) => {
+  const [connection, setConnection] = useState<Connection | null>(null);
+  const [status, setStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'unavailable'>('connecting');
   const [ready, setReady] = useState(false);
   const [synced, setSynced] = useState(false);
   const [unsynced, setUnsynced] = useState(0);
-  const [authors, setAuthors] = useState([]);
+  const [authors, setAuthors] = useState<Author[]>([]);
 
   useEffect(() => {
     const document = new Y.Doc();
@@ -147,7 +135,13 @@ const DocumentRoom = ({ documentName, user, onPendingChange }) => {
         onPendingChange(number > 0);
       },
       onAwarenessChange: ({ states }) => {
-        setAuthors(states.filter((entry) => entry.user && entry.clientId !== document.clientID));
+        setAuthors(states.flatMap((entry) => {
+          const author = entry.user as unknown;
+          if (entry.clientId === document.clientID || !author || typeof author !== 'object' ||
+            !('name' in author) || typeof author.name !== 'string' ||
+            !('color' in author) || typeof author.color !== 'string') return [];
+          return [{ clientId: entry.clientId, user: { name: author.name, color: author.color } }];
+        }));
       },
       onAuthenticationFailed: () => setStatus('unavailable'),
     });
@@ -164,16 +158,16 @@ const DocumentRoom = ({ documentName, user, onPendingChange }) => {
     (ready ? 'Offline · changes kept in this tab' : status === 'unavailable' ? 'Connection unavailable' : 'Connecting…');
 
   return (
-    <section className="document-panel" aria-label="Document editor">
-      <div className="connection-bar">
-        <div className="connection-status" role="status">
+    <section className="overflow-hidden rounded-lg border border-[#d9dfe8] bg-white" aria-label="Document editor">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5e8ee] px-[18px] py-3.5">
+        <div className="flex items-center gap-[7px] text-[13px] text-[#566477]" role="status">
           <span className={'status-dot ' + (connected ? 'online' : 'offline')} />
           {statusText}
         </div>
-        <span className="presence">
-          <span className="avatar" style={{ background: user.color }} title={user.name}>You</span>
+        <span className="flex flex-wrap items-center gap-1.5 text-[13px] text-[#627083]">
+          <span className="grid size-[30px] place-items-center rounded-full text-[11px] font-bold text-white" style={{ background: user.color }} title={user.name}>You</span>
           {connected && authors.map(({ clientId, user: author }) => (
-            <span className="avatar" key={clientId} style={{ background: author.color }}
+            <span className="grid size-[30px] place-items-center rounded-full text-[11px] font-bold text-white" key={clientId} style={{ background: author.color }}
               title={author.name}>{String(author.name || 'Guest').slice(0, 2).toUpperCase()}</span>
           ))}
           <span>{connected ? authors.length + 1 : 1} editing</span>
@@ -181,12 +175,12 @@ const DocumentRoom = ({ documentName, user, onPendingChange }) => {
       </div>
       {ready && connection ?
         <DocumentEditor connection={connection} user={user} /> :
-        <div className="loading" role="status">Waiting for the document server. Start the backend on port 3001.</div>}
+        <div className="grid min-h-[505px] place-items-center p-5 text-center text-[#627083]" role="status">Waiting for the document server. Start the backend on port 3001.</div>}
     </section>
   );
 };
 
-const DocumentEditor = ({ connection, user }) => {
+const DocumentEditor = ({ connection, user }: EditorProps) => {
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
@@ -212,7 +206,7 @@ const DocumentEditor = ({ connection, user }) => {
   const formatting = useEditorState({
     editor,
     selector: ({ editor }) => {
-      if (!editor) return {};
+      if (!editor) return null;
       return {
         heading1: editor.isActive('heading', { level: 1 }),
         heading2: editor.isActive('heading', { level: 2 }),
@@ -234,7 +228,7 @@ const DocumentEditor = ({ connection, user }) => {
 
   if (!editor) return null;
 
-  const styles = [
+  const styles: ToolbarAction[] = [
     { label: 'H1', key: 'heading1', action: () => editor.chain().focus().toggleHeading({ level: 1 }).run() },
     { label: 'H2', key: 'heading2', action: () => editor.chain().focus().toggleHeading({ level: 2 }).run() },
     { label: 'Quote', key: 'blockquote', action: () => editor.chain().focus().toggleBlockquote().run() },
@@ -255,17 +249,17 @@ const DocumentEditor = ({ connection, user }) => {
 
   return (
     <>
-      <div className="toolbar" role="group" aria-label="Text formatting">
+      <div className="toolbar flex flex-wrap items-center gap-[5px] border-b border-[#e5e8ee] p-2 md:px-3.5 md:py-2.5" role="group" aria-label="Text formatting">
         <button type="button" disabled={!formatting?.canUndo} onClick={() => editor.chain().focus().undo().run()}>Undo</button>
         <button type="button" disabled={!formatting?.canRedo} onClick={() => editor.chain().focus().redo().run()}>Redo</button>
-        <span className="divider" />
+        <span className="h-[25px] w-px bg-[#dce1e8]" />
         {styles.map(({ label, key, action }) => (
           <button type="button" key={key} aria-pressed={Boolean(formatting?.[key])}
             className={formatting?.[key] ? 'active' : ''}
             onMouseDown={(e) => e.preventDefault()} onClick={action}>{label}</button>
         ))}
       </div>
-      <div className="editor-area">
+      <div className="min-h-[530px] bg-[#f8f9fb] p-3 md:p-7">
         <EditorContent editor={editor} />
       </div>
     </>

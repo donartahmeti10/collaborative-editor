@@ -2,11 +2,12 @@
   "name": "collaborative_editor_backend",
   "version": "1.0.0",
   "description": "Collaborative document server",
-  "main": "server.js",
+  "main": "server.ts",
   "scripts": {
-    "start": "node server.js",
-    "dev": "node --watch server.js",
-    "test": "node --test"
+    "start": "tsx server.ts",
+    "dev": "tsx watch server.ts",
+    "test": "tsx --test storage.test.ts",
+    "typecheck": "tsc --noEmit"
   },
   "keywords": [
     "backend"
@@ -19,5 +20,10 @@
   "type": "module",
   "engines": {
     "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
   }
 }

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import * as Y from 'yjs';
-import { createStorage, isValidDocument } from './storage.js';
+import { createStorage, isValidDocument } from './storage.ts';
 
 test('document names cannot point outside the data directory', () => {
   assert.equal(isValidDocument('team-notes'), true);
@@ -23,7 +23,9 @@ test('documents can be restored separately from stored Yjs updates', async () =>
     a.getText('content').insert(0, 'Team notes');
     await storage.save('first', Y.encodeStateAsUpdate(a));
     await storage.save('second', new Uint8Array([0, 0]));
-    Y.applyUpdate(restored, await storage.load('first'));
+    const update = await storage.load('first');
+    assert.ok(update);
+    Y.applyUpdate(restored, update);
     assert.equal(restored.getText('content').toString(), 'Team notes');
     assert.deepEqual(await storage.load('second'), Buffer.from([0, 0]));
     await assert.rejects(storage.load('../outside'), /Invalid document name/);

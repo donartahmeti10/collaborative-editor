@@ -2,7 +2,7 @@ import { Server } from '@hocuspocus/server';
 import * as Y from 'yjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStorage, isValidDocument } from './storage.js';
+import { createStorage, isValidDocument } from './storage.ts';
 
 const allowedOrigins = ['http://localhost:3000', 'http://127.0.0.1:3000'];
 const dataDirectory = process.env.EDITOR_DATA_DIR ||
@@ -17,7 +17,7 @@ const server = new Server({
   maxDebounce: 2000,
   websocketOptions: { maxPayload: 1024 * 1024 },
   async onConnect({ documentName, requestHeaders }) {
-    if (!allowedOrigins.includes(requestHeaders.get('origin')) ||
+    if (!allowedOrigins.includes(requestHeaders.get('origin') || '') ||
       !isValidDocument(documentName)) {
       throw new Error('Connection not allowed');
     }

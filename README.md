@@ -1,6 +1,6 @@
 # Collaborative Editor
 
-Rich text editor with React, TipTap, Yjs and WebSocket.
+Rich text editor with React, TypeScript, Tailwind CSS, TipTap, Yjs and WebSocket.
 
 - Edit documents at the same time
 - Live cursors and users
@@ -36,11 +36,13 @@ Server: 127.0.0.1:3001. Documents are stored in backend/data.
 
 ```bash
 cd backend
+npm run typecheck
 npm test
 ```
 
 ```bash
 cd frontend
+npm run test:unit
 npx playwright install chromium
 npm test
 npm run build

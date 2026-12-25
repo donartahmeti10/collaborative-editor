@@ -1,17 +1,33 @@
 import { test, expect } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import * as Y from 'yjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-const getText = (page) => page.locator('.tiptap').evaluate((element) => {
-  const copy = element.cloneNode(true);
+const getText = (page: Page) => page.locator('.tiptap').evaluate((element) => {
+  const copy = element.cloneNode(true) as HTMLElement;
   copy.querySelectorAll('.collaboration-carets__caret').forEach((caret) => caret.remove());
-  return copy.textContent.trim();
+  return copy.textContent?.trim() || '';
 });
 
-const startServer = (directory) => new Promise((resolve, reject) => {
-  const server = spawn(process.execPath, ['server.js'], {
+const savedText = async (directory: string) => {
+  const document = new Y.Doc();
+  try {
+    const data = await readFile(path.join(directory, 'team-notes.bin'));
+    Y.applyUpdate(document, data);
+    return document.getXmlFragment('default').toString();
+  } catch {
+    return '';
+  } finally {
+    document.destroy();
+  }
+};
+
+const startServer = (directory: string) => new Promise<ChildProcess>((resolve, reject) => {
+  const server = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
     cwd: path.resolve('..', 'backend'),
     env: { ...process.env, EDITOR_DATA_DIR: directory },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -27,15 +43,15 @@ const startServer = (directory) => new Promise((resolve, reject) => {
   server.once('exit', (code) => { clearTimeout(timeout); reject(new Error('Backend exited: ' + code)); });
 });
 
-const stopServer = (server) => new Promise((resolve) => {
+const stopServer = (server?: ChildProcess) => new Promise<void>((resolve) => {
   if (!server || server.exitCode !== null) return resolve();
-  server.once('exit', resolve);
+  server.once('exit', () => resolve());
   server.kill();
 });
 
 test('editing, formatting, rooms, offline merge and persistence', async ({ browser }) => {
   const directory = await mkdtemp(path.join(tmpdir(), 'editor-e2e-'));
-  let server;
+  let server: ChildProcess | undefined;
   try {
     server = await startServer(directory);
     const first = await browser.newContext({ baseURL: 'http://127.0.0.1:3000' });
@@ -73,6 +89,7 @@ test('editing, formatting, rooms, offline merge and persistence', async ({ brows
     await other.close();
 
 
+    await expect.poll(() => savedText(directory)).toContain('Team notes');
     await stopServer(server);
     await expect(a.getByText('Offline · changes kept in this tab')).toBeVisible();
     await expect(b.getByText('Offline · changes kept in this tab')).toBeVisible();
@@ -91,6 +108,8 @@ test('editing, formatting, rooms, offline merge and persistence', async ({ brows
     expect(merged).toContain('BETA');
     await expect.poll(() => getText(b)).toBe(merged);
     await expect(a.getByText('Synced', { exact: true })).toBeVisible();
+    await expect.poll(() => savedText(directory)).toContain('ALPHA');
+    await expect.poll(() => savedText(directory)).toContain('BETA');
 
     await first.close();
     await second.close();
