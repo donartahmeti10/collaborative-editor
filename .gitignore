@@ -25,3 +25,10 @@ yarn-error.log*
 .env*
 node_modules/
 build/
+
+# Local collaborative document data
+/backend/data/
+/frontend/dist/
+
+/frontend/test-results/
+/frontend/playwright-report/

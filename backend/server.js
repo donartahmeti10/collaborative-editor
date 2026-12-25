@@ -1,30 +1,36 @@
-const WebSocket = require("ws");
+import { Server } from '@hocuspocus/server';
+import * as Y from 'yjs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createStorage, isValidDocument } from './storage.js';
 
-const wss = new WebSocket.Server({
-  host: "127.0.0.1", port: 3001, maxPayload: 128 * 1024,
-  verifyClient: ({ origin }) => ["http://localhost:3000", "http://127.0.0.1:3000"].includes(origin),
-});
-let userCount = 0;
+const allowedOrigins = ['http://localhost:3000', 'http://127.0.0.1:3000'];
+const dataDirectory = process.env.EDITOR_DATA_DIR ||
+  path.join(path.dirname(fileURLToPath(import.meta.url)), 'data');
+const storage = createStorage(dataDirectory);
 
-wss.on("connection", (socket) => {
-  const userId = `user-${++userCount}`;
-  socket.send(JSON.stringify({ type: "ASSIGN_USER", userId }));
-  socket.on("error", () => {});
-  socket.on("message", (input, binary) => {
-    if (binary) return;
-    try {
-      const message = JSON.parse(input.toString("utf8"));
-      const { content } = message;
-      if (message.type !== "CONTENT_CHANGE" || !Array.isArray(content?.blocks) ||
-          !content.blocks.every((block) => typeof block?.text === "string") ||
-          !content.entityMap || typeof content.entityMap !== "object") return;
-      const packet = JSON.stringify({ type: "CONTENT_UPDATE", userId, content });
-      for (const client of wss.clients) {
-        if (client !== socket && client.readyState === WebSocket.OPEN) client.send(packet);
-      }
-    } catch {
-      // Ignore malformed input. Do not log documents.
+const server = new Server({
+  port: 3001,
+  address: '127.0.0.1',
+  quiet: true,
+  debounce: 500,
+  maxDebounce: 2000,
+  websocketOptions: { maxPayload: 1024 * 1024 },
+  async onConnect({ documentName, requestHeaders }) {
+    // This is a local demo, not a public document hosting service.
+    if (!allowedOrigins.includes(requestHeaders.get('origin')) ||
+      !isValidDocument(documentName)) {
+      throw new Error('Connection not allowed');
     }
-  });
+  },
+  async onLoadDocument({ documentName }) {
+    const data = await storage.load(documentName);
+    if (data) return new Uint8Array(data);
+  },
+  async onStoreDocument({ documentName, document }) {
+    await storage.save(documentName, Y.encodeStateAsUpdate(document));
+  },
 });
-console.log("Local editor WebSocket listening on ws://127.0.0.1:3001");
+
+await server.listen();
+console.log('Collaborative editor listening on ws://127.0.0.1:3001');
