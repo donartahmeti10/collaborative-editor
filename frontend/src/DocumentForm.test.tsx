@@ -16,7 +16,7 @@ test('opens the selected document and copies its link', async () => {
   const user = userEvent.setup();
   render(<Controls />);
   await user.type(screen.getByLabelText('Document name'), 'team-notes');
-  await user.click(screen.getByRole('button', { name: 'Open / Create' }));
+  await user.click(screen.getByRole('button', { name: 'Create document' }));
   expect(onSubmit).toHaveBeenCalledWith('team-notes');
   await user.click(screen.getByRole('button', { name: 'Copy link' }));
   expect(onCopy).toHaveBeenCalledOnce();

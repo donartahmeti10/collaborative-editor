@@ -1,12 +1,11 @@
 # Collaborative Editor
 
-Rich text editor with React, TypeScript, Tailwind CSS, TipTap, Yjs and WebSocket.
+React, TypeScript, Tailwind CSS, TipTap, Yjs, Node.js, PostgreSQL and Prisma.
 
-- Edit documents at the same time
-- Live cursors and users
-- Text formatting and undo / redo
-- Separate documents and autosave
-- Reconnect and sync changes
+- Sign in and create documents
+- Share documents with Editor / Viewer access
+- Real-time editing, cursors and formatting
+- Autosave and version history
 
 ## Start
 
@@ -17,6 +16,16 @@ Backend:
 ```bash
 cd backend
 npm install
+cp .env.example .env
+npm run db:generate
+npm run db:local
+```
+
+In another terminal:
+
+```bash
+cd backend
+npm run db:migrate
 npm start
 ```
 
@@ -28,15 +37,12 @@ npm install
 npm start
 ```
 
-Open http://localhost:3000 in two tabs. Use the same document name to edit together.
-
-Server: 127.0.0.1:3001. Documents are stored in backend/data.
+Open http://localhost:3000. You can also start PostgreSQL with `docker compose up -d` instead of `npm run db:local`.
 
 ## Tests
 
 ```bash
 cd backend
-npm run typecheck
 npm test
 ```
 
@@ -47,3 +53,5 @@ npx playwright install chromium
 npm test
 npm run build
 ```
+
+Playwright uses a separate migrated PostgreSQL database named editor_test (`TEST_DATABASE_URL`). GitHub Actions runs all checks.

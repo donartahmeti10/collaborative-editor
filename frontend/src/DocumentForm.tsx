@@ -12,7 +12,7 @@ const DocumentForm = ({ value, onChange, onSubmit, onCopy }: Props) => (
     <label className="sr-only" htmlFor="document-name">Document name</label>
     <input className="w-[180px]" id="document-name" value={value} maxLength={64}
       onChange={(e) => onChange(e.target.value)} placeholder="Document name" />
-    <button className="secondary-button" type="submit">Open / Create</button>
+    <button className="secondary-button" type="submit">Create document</button>
     <button className="primary-button" type="button" onClick={onCopy}>Copy link</button>
   </form>
 );

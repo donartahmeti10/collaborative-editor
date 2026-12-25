@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import type { FormEvent } from 'react';
 import { EditorContent, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -9,33 +9,88 @@ import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import DocumentForm from './DocumentForm';
+import AuthForm from './AuthForm';
+import DocumentDetails from './DocumentDetails';
+import { request, loadSession, saveSession } from './api';
+import type { Session, SharedDocument } from './api';
 import { documentFromUrl, getUser, normalizeDocumentName } from './utils';
 import type { User, Author, Connection, RoomProps, EditorProps, ToolbarAction } from './types';
 import './App.css';
 
 const App = () => {
-  const [documentName, setDocumentName] = useState(documentFromUrl);
-  const [roomInput, setRoomInput] = useState(documentName);
-  const [user, setUser] = useState<User>(getUser);
+  const [session, setSession] = useState<Session | null>(loadSession);
+  const [checking, setChecking] = useState(Boolean(session));
+
+  useEffect(() => {
+    if (!session) { setChecking(false); return; }
+    request('/me', session.token).catch(() => {
+      saveSession(null);
+      setSession(null);
+    }).finally(() => setChecking(false));
+  }, [session]);
+
+  const login = (value: Session) => {
+    saveSession(value);
+    setSession(value);
+  };
+
+  const logout = async () => {
+    try {
+      if (session) await request('/logout', session.token, 'POST');
+    } finally {
+      saveSession(null);
+      setSession(null);
+    }
+  };
+
+  if (checking) return <div className="p-6">Loading...</div>;
+  if (!session) return <AuthForm onLogin={login} />;
+  return <Workspace session={session} onLogout={logout} />;
+};
+
+const Workspace = ({ session, onLogout }: { session: Session; onLogout: () => void }) => {
+  const [documents, setDocuments] = useState<SharedDocument[]>([]);
+  const [documentId, setDocumentId] = useState(documentFromUrl);
+  const [roomInput, setRoomInput] = useState('');
   const [notice, setNotice] = useState('');
   const [pendingChanges, setPendingChanges] = useState(false);
+  const [details, setDetails] = useState(false);
+  const [color] = useState(() => getUser().color);
+  const user: User = { name: session.user.name, color };
+  const active = documents.find((document) => document.id === documentId);
+
+  const updateAccess = useCallback((id: string, writable: boolean | null) => {
+    setDocuments((previous) => writable === null
+      ? previous.filter((document) => document.id !== id)
+      : previous.map((document) => document.id !== id || document.role === 'OWNER'
+        ? document : { ...document, role: writable ? 'EDITOR' : 'VIEWER' }));
+  }, []);
+
+  const loadDocuments = async () => {
+    try {
+      const list = await request<SharedDocument[]>('/documents', session.token);
+      setDocuments(list);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Request failed');
+    }
+  };
+
+  useEffect(() => { void loadDocuments(); }, [session.token]);
 
   useEffect(() => {
     const onBack = () => {
       if (pendingChanges) {
         const url = new URL(window.location.href);
-        url.searchParams.set('doc', documentName);
+        url.searchParams.set('doc', documentId);
         window.history.pushState(null, '', url);
         setNotice('Wait for changes to sync before opening another document.');
         return;
       }
-      const name = documentFromUrl();
-      setDocumentName(name);
-      setRoomInput(name);
+      setDocumentId(documentFromUrl());
     };
     window.addEventListener('popstate', onBack);
     return () => window.removeEventListener('popstate', onBack);
-  }, [documentName, pendingChanges]);
+  }, [documentId, pendingChanges]);
 
   useEffect(() => {
     if (!pendingChanges) return;
@@ -44,72 +99,102 @@ const App = () => {
     return () => window.removeEventListener('beforeunload', warn);
   }, [pendingChanges]);
 
-  const openDocument = (e: FormEvent<HTMLFormElement>) => {
+  const selectDocument = (id: string) => {
+    if (pendingChanges) {
+      setNotice('Wait for changes to sync before opening another document.');
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.set('doc', id);
+    window.history.pushState(null, '', url);
+    setDocumentId(id);
+    setNotice('');
+    setDetails(false);
+  };
+
+  const openDocument = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (pendingChanges) {
       setNotice('Wait for changes to sync before opening another document.');
       return;
     }
-    const name = normalizeDocumentName(roomInput);
-    if (!name) {
-      setNotice('Use 1–64 letters, numbers or hyphens for the document name.');
+    const title = normalizeDocumentName(roomInput);
+    if (!title) {
+      setNotice('Enter a document name.');
       return;
     }
-    setNotice('');
-    const url = new URL(window.location.href);
-    url.searchParams.set('doc', name);
-    window.history.pushState(null, '', url);
-    setDocumentName(name);
-    setRoomInput(name);
+    try {
+      const created = await request<SharedDocument>('/documents', session.token, 'POST', { title });
+      setDocuments((previous) => [created, ...previous]);
+      selectDocument(created.id);
+      setRoomInput('');
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : 'Request failed');
+    }
   };
 
   const copyLink = async () => {
-    const url = new URL(window.location.href);
-    url.searchParams.set('doc', documentName);
+    if (!active) { setNotice('Choose a document first.'); return; }
     try {
-      await navigator.clipboard.writeText(url.href);
+      await navigator.clipboard.writeText(window.location.href);
       setNotice('Document link copied.');
     } catch {
-      setNotice('Copy this link: ' + url.href);
+      setNotice('Copy this link: ' + window.location.href);
     }
+  };
+
+  const logout = () => {
+    if (pendingChanges) { setNotice('Wait for changes to sync before signing out.'); return; }
+    onLogout();
   };
 
   return (
     <div className="min-h-screen bg-[#f2f4f7] text-[#202b3b]">
-      <header className="min-h-[76px] px-[max(4vw,20px)] py-[15px] bg-white border-b border-[#dce1e8] flex flex-col items-start gap-3 md:flex-row md:items-center md:justify-between md:gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-[max(4vw,20px)] py-4">
         <div className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-[9px] bg-[#315bbb] text-2xl font-bold text-white" aria-hidden="true">C</span>
-          <div>
-            <h1 className="mb-1 text-xl font-bold">Collaborative Editor</h1>
-            <p className="text-[13px] text-[#687487]">Real-time document workspace</p>
-          </div>
+          <span className="grid h-10 w-10 place-items-center rounded-[9px] bg-[#315bbb] text-2xl font-bold text-white">C</span>
+          <h1 className="text-xl font-bold">Collaborative Editor</h1>
         </div>
-        <div className="flex items-center gap-2 text-[13px] text-[#687487]">
-          <label htmlFor="display-name">Your name</label>
-          <input className="max-w-[150px]" id="display-name" maxLength={32} value={user.name}
-            onChange={(e) => setUser({ ...user, name: e.target.value })} />
+        <div className="flex items-center gap-3 text-sm">
+          <span>{session.user.name}</span>
+          <button className="secondary-button" type="button" onClick={logout}>Sign out</button>
         </div>
       </header>
-      <main className="mx-auto mt-6 w-[96%] max-w-[1250px] md:mt-[34px]">
-        <div className="mb-[18px] flex flex-col items-start gap-5 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="mb-2 text-[11px] font-bold tracking-[1px] text-[#6b788b]">DOCUMENT</p>
-            <h2 className="break-words text-[26px] font-bold">{documentName}</h2>
-          </div>
-          <DocumentForm value={roomInput} onChange={setRoomInput}
-            onSubmit={openDocument} onCopy={copyLink} />
+      <main className="mx-auto mt-6 w-[96%] max-w-[1250px]">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <select aria-label="Documents" className="max-w-full rounded-md border border-slate-300 bg-white p-2"
+            value={active?.id || ''} onChange={(e) => selectDocument(e.target.value)}>
+            <option value="" disabled>Select document</option>
+            {documents.map((document) => <option key={document.id} value={document.id}>{document.title}</option>)}
+          </select>
+          <button className="secondary-button" type="button" onClick={loadDocuments}>Refresh</button>
+          <DocumentForm value={roomInput} onChange={setRoomInput} onSubmit={openDocument} onCopy={copyLink} />
         </div>
         {notice && <p className="mb-3 rounded-md bg-[#eaf0fd] p-3 text-[#2b4f94] break-words" role="status">{notice}</p>}
-        <DocumentRoom key={documentName} documentName={documentName} user={user}
-          onPendingChange={setPendingChanges} />
-        <p className="my-4 mb-[25px] text-center text-xs text-[#6d7889]">Enter a name to open or create another document.</p>
+        {active ? <>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <h2 className="break-words text-[26px] font-bold">{active.title}</h2>
+              <span className="rounded bg-slate-200 px-2 py-1 text-xs">{active.role}</span>
+            </div>
+            <button type="button" className="secondary-button" onClick={() => setDetails(!details)}>
+              {details ? 'Hide details' : 'Share / History'}
+            </button>
+          </div>
+          <DocumentRoom key={active.id} documentName={active.id} user={user}
+            token={session.token} role={active.role} onPendingChange={setPendingChanges} onAccessChange={updateAccess} />
+          {details && <DocumentDetails key={'details-' + active.id} document={active} token={session.token} />}
+        </> : <div className="rounded-lg border border-slate-200 bg-white p-8 text-center text-slate-500">
+          {documentId ? 'Document not found or access not granted.' : 'Choose or create a document.'}
+        </div>}
       </main>
     </div>
   );
 };
 
-const DocumentRoom = ({ documentName, user, onPendingChange }: RoomProps) => {
+const DocumentRoom = ({ documentName, user, token, role, onPendingChange, onAccessChange }: RoomProps) => {
   const [connection, setConnection] = useState<Connection | null>(null);
+  const [editable, setEditable] = useState(role !== 'VIEWER');
   const [status, setStatus] = useState<'connecting' | 'connected' | 'disconnected' | 'unavailable'>('connecting');
   const [ready, setReady] = useState(false);
   const [synced, setSynced] = useState(false);
@@ -122,6 +207,13 @@ const DocumentRoom = ({ documentName, user, onPendingChange }: RoomProps) => {
       url: 'ws://127.0.0.1:3001',
       name: documentName,
       document,
+      token,
+      onAuthenticated: ({ scope }) => {
+        const writable = scope === 'read-write';
+        setEditable(writable);
+        onAccessChange(documentName, writable);
+      },
+      onClose: ({ event }) => { if (event?.reason === 'Access changed') setEditable(false); },
       onStatus: ({ status }) => {
         setStatus(status);
         if (status !== 'connected') setSynced(false);
@@ -143,7 +235,12 @@ const DocumentRoom = ({ documentName, user, onPendingChange }: RoomProps) => {
           return [{ clientId: entry.clientId, user: { name: author.name, color: author.color } }];
         }));
       },
-      onAuthenticationFailed: () => setStatus('unavailable'),
+      onAuthenticationFailed: () => {
+        setStatus('unavailable');
+        setReady(false);
+        onPendingChange(false);
+        onAccessChange(documentName, null);
+      },
     });
     setConnection({ document, provider });
 
@@ -151,7 +248,7 @@ const DocumentRoom = ({ documentName, user, onPendingChange }: RoomProps) => {
       provider.destroy();
       document.destroy();
     };
-  }, [documentName, onPendingChange]);
+  }, [documentName, token, onPendingChange, onAccessChange]);
 
   const connected = status === 'connected' && ready;
   const statusText = connected ? (!synced || unsynced ? 'Syncing changes' : 'Synced') :
@@ -174,15 +271,16 @@ const DocumentRoom = ({ documentName, user, onPendingChange }: RoomProps) => {
         </span>
       </div>
       {ready && connection ?
-        <DocumentEditor connection={connection} user={user} /> :
-        <div className="grid min-h-[505px] place-items-center p-5 text-center text-[#627083]" role="status">Waiting for the document server. Start the backend on port 3001.</div>}
+        <DocumentEditor connection={connection} user={user} editable={editable} /> :
+        <div className="grid min-h-[505px] place-items-center p-5 text-center text-[#627083]" role="status">{status === 'unavailable' ? 'Access denied or session expired.' : 'Connecting to document...'}</div>}
     </section>
   );
 };
 
-const DocumentEditor = ({ connection, user }: EditorProps) => {
+const DocumentEditor = ({ connection, user, editable }: EditorProps) => {
   const editor = useEditor({
     immediatelyRender: false,
+    editable,
     extensions: [
       StarterKit.configure({ undoRedo: false }),
       TextStyle,
@@ -202,6 +300,10 @@ const DocumentEditor = ({ connection, user }: EditorProps) => {
   useEffect(() => {
     if (editor) editor.commands.updateUser({ ...user, name: user.name.trim() || 'Guest' });
   }, [editor, user]);
+
+  useEffect(() => {
+    editor?.setEditable(editable);
+  }, [editor, editable]);
 
   const formatting = useEditorState({
     editor,
@@ -249,7 +351,7 @@ const DocumentEditor = ({ connection, user }: EditorProps) => {
 
   return (
     <>
-      <div className="toolbar flex flex-wrap items-center gap-[5px] border-b border-[#e5e8ee] p-2 md:px-3.5 md:py-2.5" role="group" aria-label="Text formatting">
+      {editable && <div className="toolbar flex flex-wrap items-center gap-[5px] border-b border-[#e5e8ee] p-2 md:px-3.5 md:py-2.5" role="group" aria-label="Text formatting">
         <button type="button" disabled={!formatting?.canUndo} onClick={() => editor.chain().focus().undo().run()}>Undo</button>
         <button type="button" disabled={!formatting?.canRedo} onClick={() => editor.chain().focus().redo().run()}>Redo</button>
         <span className="h-[25px] w-px bg-[#dce1e8]" />
@@ -258,7 +360,7 @@ const DocumentEditor = ({ connection, user }: EditorProps) => {
             className={formatting?.[key] ? 'active' : ''}
             onMouseDown={(e) => e.preventDefault()} onClick={action}>{label}</button>
         ))}
-      </div>
+      </div>}
       <div className="min-h-[530px] bg-[#f8f9fb] p-3 md:p-7">
         <EditorContent editor={editor} />
       </div>

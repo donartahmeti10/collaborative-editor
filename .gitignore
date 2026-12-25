@@ -32,3 +32,6 @@ build/
 
 /frontend/test-results/
 /frontend/playwright-report/
+
+/backend/generated/
+!/backend/.env.example
