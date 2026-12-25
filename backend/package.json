@@ -1,7 +1,7 @@
 {
   "name": "collaborative_editor_backend",
   "version": "1.0.0",
-  "description": "Local collaborative document server with Yjs persistence.",
+  "description": "Collaborative document server",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

@@ -114,7 +114,7 @@ const App = () => {
         {notice && <p className="notice" role="status">{notice}</p>}
         <DocumentRoom key={documentName} documentName={documentName} user={user}
           onPendingChange={setPendingChanges} />
-        <p className="workspace-note">Local demo · Use a different document name to create a separate room.</p>
+        <p className="workspace-note">Enter a name to open or create another document.</p>
       </main>
     </div>
   );

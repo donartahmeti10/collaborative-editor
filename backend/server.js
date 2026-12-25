@@ -17,7 +17,6 @@ const server = new Server({
   maxDebounce: 2000,
   websocketOptions: { maxPayload: 1024 * 1024 },
   async onConnect({ documentName, requestHeaders }) {
-    // This is a local demo, not a public document hosting service.
     if (!allowedOrigins.includes(requestHeaders.get('origin')) ||
       !isValidDocument(documentName)) {
       throw new Error('Connection not allowed');

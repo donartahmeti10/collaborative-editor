@@ -52,16 +52,16 @@ test('editing, formatting, rooms, offline merge and persistence', async ({ brows
     await a.getByLabel('Your name').fill('Alice');
     await b.getByLabel('Your name').fill('Bob');
     await a.locator('.tiptap').click();
-    await a.keyboard.type('Portfolio review');
-    await expect.poll(() => getText(b)).toBe('Portfolio review');
+    await a.keyboard.type('Team notes');
+    await expect.poll(() => getText(b)).toBe('Team notes');
 
     await a.keyboard.press('Control+a');
     await a.getByRole('button', { name: 'Bold', exact: true }).click();
-    await expect(b.locator('.tiptap strong')).toContainText('Portfolio review');
+    await expect(b.locator('.tiptap strong')).toContainText('Team notes');
 
     const late = await browser.newPage({ baseURL: 'http://127.0.0.1:3000' });
     await late.goto(url);
-    await expect.poll(() => getText(late)).toBe('Portfolio review');
+    await expect.poll(() => getText(late)).toBe('Team notes');
     await late.close();
 
     const other = await browser.newPage({ baseURL: 'http://127.0.0.1:3000' });
@@ -69,10 +69,10 @@ test('editing, formatting, rooms, offline merge and persistence', async ({ brows
     await expect.poll(() => getText(other)).toBe('');
     await other.locator('.tiptap').click();
     await other.keyboard.type('Different document');
-    await expect.poll(() => getText(a)).toBe('Portfolio review');
+    await expect.poll(() => getText(a)).toBe('Team notes');
     await other.close();
 
-    // Simulate a dropped server connection with both editors still open.
+
     await stopServer(server);
     await expect(a.getByText('Offline · changes kept in this tab')).toBeVisible();
     await expect(b.getByText('Offline · changes kept in this tab')).toBeVisible();
@@ -100,7 +100,7 @@ test('editing, formatting, rooms, offline merge and persistence', async ({ brows
     const restored = await browser.newPage({ baseURL: 'http://127.0.0.1:3000' });
     await restored.goto(url);
     await expect.poll(() => getText(restored)).toBe(merged);
-    await expect(restored.locator('.tiptap strong')).toContainText('Portfolio review');
+    await expect(restored.locator('.tiptap strong')).toContainText('Team notes');
     await restored.close();
   } finally {
     await stopServer(server);
